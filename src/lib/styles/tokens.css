@@ -477,6 +477,9 @@ html {
   font-size: 100%;
   text-size-adjust: 100%;
   color-scheme: dark;
+  /* Transparent panels: a dark color-scheme otherwise paints the square canvas
+     behind CSS border-radius. Settings covers this with an opaque body. */
+  background: transparent;
 }
 
 ::selection {

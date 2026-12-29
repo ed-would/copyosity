@@ -868,6 +868,8 @@ fn ensure_main_overlay_panel(app: &tauri::AppHandle) -> Result<(), String> {
     );
     macos_window::configure_hidden_auxiliary_panel(&*panel);
     let _ = window.set_always_on_top(false);
+    // After the style-mask change: CSS border-radius does not clip the webview corners.
+    macos_window::clip_transparent_corners(&window, macos_window::PANEL_CORNER_RADIUS);
     MAIN_OVERLAY_PANEL.store(true, Ordering::Release);
     Ok(())
 }
@@ -1422,6 +1424,7 @@ fn ensure_voice_overlay(app: &tauri::AppHandle) {
                 );
                 panel.set_becomes_key_only_if_needed(true);
                 macos_window::configure_hidden_auxiliary_panel(&*panel);
+                macos_window::clip_transparent_corners(&win, macos_window::CAPSULE_CORNER_RADIUS);
             }
         }
     }
@@ -1653,6 +1656,7 @@ fn ensure_command_palette(app: &tauri::AppHandle) {
                     | NSWindowStyleMask::Resizable,
             );
             macos_window::configure_hidden_auxiliary_panel(&*panel);
+            macos_window::clip_transparent_corners(&win, macos_window::PANEL_CORNER_RADIUS);
         } else {
             eprintln!("[palette] failed to convert command_palette to NSPanel");
         }

@@ -58,7 +58,7 @@ Not a feature spec — items with a linked `feature-*.md` keep the full design t
 
 ## Open — fixes
 
-- [ ] **Production build transparency** — verify and fix on macOS 15+ (known Tauri issue [#13415](https://github.com/tauri-apps/tauri/issues/13415))
+- [ ] **Production build transparency** — square corners on the rounded overlay are clipped natively (`clip_transparent_corners`: clear window, content-view `cornerRadius` + `masksToBounds`). Upstream [#13415](https://github.com/tauri-apps/tauri/issues/13415) is still open with no patch for a fully opaque release window; confirm on a notarized build.
 
 ---
 

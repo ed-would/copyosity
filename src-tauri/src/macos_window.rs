@@ -12,6 +12,14 @@ use crate::palette_window::{
 #[cfg(target_os = "macos")]
 pub const FULLSCREEN_AUXILIARY_LEVEL: i64 = 24;
 
+/// `--radius-panel` in `src/lib/styles/tokens.css`. Overlay and palette fill the window.
+#[cfg(target_os = "macos")]
+pub const PANEL_CORNER_RADIUS: f64 = 20.0;
+
+/// `--radius-pill`. The voice capsule fills its window, so the native clip is a pill too.
+#[cfg(target_os = "macos")]
+pub const CAPSULE_CORNER_RADIUS: f64 = 999.0;
+
 /// Hidden auxiliary panels stay below status-bar menu popups (first tray click).
 /// Agent guardrail: docs/architecture/macos-tray-menu.md — do not raise hidden main to 24 at startup.
 #[cfg(target_os = "macos")]
@@ -189,6 +197,92 @@ pub fn palette_set_dot_mode(
         }
         Ok(())
     })?
+}
+
+/// Clip a transparent panel to `radius` points.
+///
+/// CSS `border-radius` does not mask the `WKWebView`. With `color-scheme: dark`
+/// the square corners outside the radius stay a dark rectangle. Tauri
+/// [#13415](https://github.com/tauri-apps/tauri/issues/13415) is still open and
+/// has no upstream patch. The workaround from `tauri-plugin-mac-rounded-corners`
+/// (`enable_modern_window_style`) is a content-view layer mask: non-opaque
+/// window, clear background, `cornerRadius` + `masksToBounds`, then
+/// `invalidateShadow`.
+///
+/// Does not change the style mask. Adding `Titled` (that plugin does, for
+/// traffic lights) breaks this borderless nonactivating panel. See
+/// docs/architecture/macos-tray-menu.md.
+#[cfg(target_os = "macos")]
+pub fn clip_transparent_corners(window: &tauri::WebviewWindow, radius: f64) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{NSColor, NSWindow};
+
+    let Ok(raw) = window.ns_window() else {
+        return;
+    };
+    unsafe {
+        let ns_window = &*raw.cast::<NSWindow>();
+        let clear = NSColor::clearColor();
+        ns_window.setOpaque(false);
+        ns_window.setBackgroundColor(Some(&clear));
+
+        let Some(content) = ns_window.contentView() else {
+            return;
+        };
+        content.setWantsLayer(true);
+        let layer: Option<Retained<AnyObject>> = msg_send![&*content, layer];
+        if let Some(layer) = layer {
+            let _: () = msg_send![&*layer, setCornerRadius: radius];
+            let _: () = msg_send![&*layer, setMasksToBounds: true];
+            let _: () = msg_send![&*layer, setOpaque: false];
+            let cg: *mut AnyObject = msg_send![&*clear, CGColor];
+            if !cg.is_null() {
+                let _: () = msg_send![&*layer, setBackgroundColor: cg];
+            }
+        }
+        clear_webview_background(&content, &clear);
+        ns_window.invalidateShadow();
+    }
+}
+
+/// Re-apply wry's private `drawsBackground` key after `set_style_mask`, and
+/// clear the macOS 12+ under-page color, so a dark `color-scheme` canvas does
+/// not fill the clipped corners.
+#[cfg(target_os = "macos")]
+fn clear_webview_background(content: &objc2_app_kit::NSView, clear: &objc2_app_kit::NSColor) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyClass, NSObjectProtocol};
+    use objc2::sel;
+    use objc2_app_kit::NSView;
+    use objc2_foundation::{NSNumber, NSString};
+
+    let Some(wk) = AnyClass::get(c"WKWebView") else {
+        return;
+    };
+    let key = NSString::from_str("drawsBackground");
+    let no = NSNumber::numberWithBool(false);
+    let under_page = sel!(setUnderPageBackgroundColor:);
+
+    let clear_one = |view: &NSView| {
+        if !view.isKindOfClass(wk) {
+            return;
+        }
+        unsafe {
+            let _: () = msg_send![view, setValue: &*no, forKey: &*key];
+            let responds: bool = msg_send![view, respondsToSelector: under_page];
+            if responds {
+                let _: () = msg_send![view, setUnderPageBackgroundColor: clear];
+            }
+        }
+    };
+
+    clear_one(content);
+    let subviews = content.subviews();
+    for index in 0..subviews.count() {
+        clear_one(&subviews.objectAtIndex(index));
+    }
 }
 
 /// Toggle the native window drop shadow and force AppKit to recompute it
